@@ -1,4 +1,4 @@
-.PHONY: help build build-processor build-server clean test run-server run-processor process-data docker-build docker-run graphql-gen deps tidy fmt lint install dev
+.PHONY: help changelog release release-tag build build-processor build-server clean test run-server run-processor process-data docker-build docker-run graphql-gen deps tidy fmt gofumpt lint install dev
 
 # 默认目标
 .DEFAULT_GOAL := help
@@ -10,6 +10,9 @@ SERVER_BINARY := $(BINARY_DIR)/server
 DATA_DIR := data
 POETRY_DATA_DIR := poetry-data
 GO_BUILD_FLAGS := CGO_ENABLED=1
+# sqlite_fts5 enables FTS5 (and the trigram tokenizer) in mattn/go-sqlite3, required
+# by the full-text search index created in internal/database/migrate.go
+GO_TAGS := sqlite_fts5
 
 # 自动检测CPU核心数
 NPROCS := $(shell sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)
@@ -52,6 +55,7 @@ help:
 	@echo "  make fmt                - 格式化代码"
 	@echo "  make lint               - 运行linter"
 	@echo "  make tidy               - 整理依赖"
+	@echo "  make changelog          - 预览下个版本的 CHANGELOG"
 	@echo ""
 	@echo "$(GREEN)Docker命令:$(NC)"
 	@echo "  make docker-build       - 构建Docker镜像"
@@ -66,7 +70,8 @@ help:
 	@echo "  make info               - 显示系统信息"
 	@echo ""
 	@echo "$(GREEN)发布命令:$(NC)"
-	@echo "  make release v1.0.0     - 创建并推送版本标签"
+	@echo "  make release            - 生成 CHANGELOG，推送 changelog 分支并开 PR"
+	@echo "  make release-tag        - release PR 合并后打 tag 并推送（可选 VERSION=vX.Y.Z）"
 
 ## info: 显示系统信息
 info:
@@ -85,14 +90,14 @@ build: build-processor build-server
 build-processor:
 	@echo "$(BLUE)构建数据处理器...$(NC)"
 	@mkdir -p $(BINARY_DIR)
-	@$(GO_BUILD_FLAGS) go build -o $(PROCESSOR_BINARY) ./cmd/processor
+	@$(GO_BUILD_FLAGS) go build -tags $(GO_TAGS) -o $(PROCESSOR_BINARY) ./cmd/processor
 	@echo "$(GREEN)✓ 处理器构建完成: $(PROCESSOR_BINARY)$(NC)"
 
 ## build-server: 构建API服务器
 build-server:
 	@echo "$(BLUE)构建API服务器...$(NC)"
 	@mkdir -p $(BINARY_DIR)
-	@$(GO_BUILD_FLAGS) go build -o $(SERVER_BINARY) ./cmd/server
+	@$(GO_BUILD_FLAGS) go build -tags $(GO_TAGS) -o $(SERVER_BINARY) ./cmd/server
 	@echo "$(GREEN)✓ 服务器构建完成: $(SERVER_BINARY)$(NC)"
 
 ## clean: 清理构建产物
@@ -116,11 +121,28 @@ tidy:
 	@go mod tidy
 	@echo "$(GREEN)✓ 依赖整理完成$(NC)"
 
+## changelog: 预览上次发版以来、将写入 CHANGELOG 的内容（需安装 git-cliff）
+changelog:
+	@command -v git-cliff >/dev/null || { echo "$(RED)未找到 git-cliff，请先安装：brew install git-cliff$(NC)"; exit 1; }
+	@git cliff --unreleased --strip header
+
 ## fmt: 格式化代码
+# gofumpt，而非 go fmt：.golangci.yml 启用的格式化器是 gofumpt，它比 gofmt 严格，
+# 只跑 go fmt 产出的代码仍会被 lint 判为未格式化。
 fmt:
 	@echo "$(BLUE)格式化代码...$(NC)"
-	@go fmt ./...
+	@$(MAKE) --no-print-directory gofumpt
 	@echo "$(GREEN)✓ 代码格式化完成$(NC)"
+
+# gofumpt: 对全仓库执行 gofumpt -w，未安装时退回 go fmt 并提示
+gofumpt:
+	@if command -v gofumpt >/dev/null 2>&1; then \
+		gofumpt -w . ; \
+	else \
+		echo "$(YELLOW)gofumpt 未安装，退回 go fmt（结果可能仍不满足 lint）$(NC)"; \
+		echo "安装: go install mvdan.cc/gofumpt@latest"; \
+		go fmt ./... >/dev/null; \
+	fi
 
 ## lint: 运行linter
 lint:
@@ -135,19 +157,19 @@ lint:
 ## test: 运行测试
 test:
 	@echo "$(BLUE)运行测试...$(NC)"
-	@$(GO_BUILD_FLAGS) go test -v ./...
+	@$(GO_BUILD_FLAGS) go test -tags $(GO_TAGS) -v ./...
 
 ## test-verbose: 运行测试（详细输出）
 test-verbose:
 	@echo "$(BLUE)运行测试（详细模式）...$(NC)"
-	@$(GO_BUILD_FLAGS) go test -v -race -coverprofile=coverage.out ./...
+	@$(GO_BUILD_FLAGS) go test -tags $(GO_TAGS) -v -race -coverprofile=coverage.out ./...
 	@go tool cover -html=coverage.out -o coverage.html
 	@echo "$(GREEN)✓ 测试完成，覆盖率报告: coverage.html$(NC)"
 
 ## coverage: 生成测试覆盖率报告
 coverage:
 	@echo "$(BLUE)生成测试覆盖率报告...$(NC)"
-	@$(GO_BUILD_FLAGS) go test -coverprofile=coverage.out $$(go list ./... | grep -v '/generated')
+	@$(GO_BUILD_FLAGS) go test -tags $(GO_TAGS) -coverprofile=coverage.out $$(go list ./... | grep -v '/generated')
 	@echo ""
 	@echo "$(GREEN)📊 覆盖率详情:$(NC)"
 	@go tool cover -func=coverage.out
@@ -162,23 +184,27 @@ coverage:
 ## bench: 运行基准测试
 bench:
 	@echo "$(BLUE)运行基准测试...$(NC)"
-	@$(GO_BUILD_FLAGS) go test -bench=. -benchmem ./...
+	@$(GO_BUILD_FLAGS) go test -tags $(GO_TAGS) -bench=. -benchmem ./...
 
 ## fuzz: 运行模糊测试
+FUZZ_TARGETS := FuzzToTraditional FuzzToSimplified FuzzToTraditionalArray \
+	FuzzClassifyPoetryType FuzzRemovePunctuation FuzzSplitBySentence
 fuzz:
 	@echo "$(BLUE)运行模糊测试...$(NC)"
-	@echo "$(YELLOW)测试 classifier 包...$(NC)"
-	@$(GO_BUILD_FLAGS) go test -fuzz='^FuzzToTraditional$$' -fuzztime=10s ./internal/classifier/ || true
-	@$(GO_BUILD_FLAGS) go test -fuzz='^FuzzToSimplified$$' -fuzztime=10s ./internal/classifier/ || true
-	@$(GO_BUILD_FLAGS) go test -fuzz='^FuzzClassifyPoetryType$$' -fuzztime=10s ./internal/classifier/ || true
-	@echo "$(YELLOW)测试 search 包...$(NC)"
-	@$(GO_BUILD_FLAGS) go test -fuzz='^FuzzIsPinyinQuery$$' -fuzztime=10s ./internal/search/ || true
+	@set -e; for t in $(FUZZ_TARGETS); do \
+		echo "$(YELLOW)$$t$(NC)"; \
+		$(GO_BUILD_FLAGS) go test -tags $(GO_TAGS) -run='^$$' -fuzz="^$$t$$" -fuzztime=10s ./internal/classifier/; \
+	done
 	@echo "$(GREEN)✓ 模糊测试完成$(NC)"
 
 ## graphql-gen: 生成GraphQL代码
+# gqlgen 的输出不满足 gofumpt（例如把 resolver 类型写成多条独立的 type 声明，
+# gofumpt 要求合并为一个 type 分组），所以生成后必须补一次格式化，否则 lint 会红。
+# 注意 golangci-lint fmt 修不了这一条，必须用 gofumpt。
 graphql-gen:
 	@echo "$(BLUE)生成GraphQL代码...$(NC)"
 	@go run github.com/99designs/gqlgen generate
+	@$(MAKE) --no-print-directory gofumpt
 	@echo "$(GREEN)✓ GraphQL代码生成完成$(NC)"
 
 ## run-server: 运行API服务器
@@ -285,73 +311,10 @@ db-stats:
 		echo "请先运行: make process-data"; \
 	fi
 
-## release: 创建并推送版本标签
-release:  ## Create and push version tag
-	@if [ -n "$$(git status --porcelain)" ]; then \
-		echo "$(RED)Error: Working directory has uncommitted changes$(NC)"; \
-		echo "$(YELLOW)Please commit or stash your changes before releasing$(NC)"; \
-		exit 1; \
-	fi; \
-	LATEST_TAG=$$(git describe --tags --abbrev=0 2>/dev/null || echo "none"); \
-	echo "$(BLUE)════════════════════════════════════════$(NC)"; \
-	echo "$(BLUE)         Release New Version$(NC)"; \
-	echo "$(BLUE)════════════════════════════════════════$(NC)"; \
-	echo "$(CYAN)Current latest tag: $(GREEN)$$LATEST_TAG$(NC)"; \
-	echo "$(BLUE)════════════════════════════════════════$(NC)"; \
-	printf "$(YELLOW)Enter new version: $(NC)"; \
-	read -r VERSION; \
-	if [ -z "$$VERSION" ]; then \
-		echo "$(RED)Error: Version cannot be empty$(NC)"; \
-		exit 1; \
-	fi; \
-	if ! echo "$$VERSION" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$$'; then \
-		echo "$(RED)Error: Invalid version format '$$VERSION'$(NC)"; \
-		echo "$(YELLOW)Expected format: v1.0.0$(NC)"; \
-		exit 1; \
-	fi; \
-	if git tag | grep -q "^$$VERSION$$"; then \
-		echo "$(RED)Error: Tag $$VERSION already exists$(NC)"; \
-		exit 1; \
-	fi; \
-	echo ""; \
-	echo "$(YELLOW)About to create and push tag: $(GREEN)$$VERSION$(NC)"; \
-	printf "$(YELLOW)Continue? [y/N] $(NC)"; \
-	read -r CONFIRM; \
-	if [ "$$CONFIRM" != "y" ] && [ "$$CONFIRM" != "Y" ]; then \
-		echo "$(YELLOW)Aborted$(NC)"; \
-		exit 1; \
-	fi; \
-	if [ "$$LATEST_TAG" != "none" ]; then \
-		NEW_VER=$$(echo $$VERSION | sed 's/^v//'); \
-		CUR_VER=$$(echo $$LATEST_TAG | sed 's/^v//'); \
-		NEW_MAJOR=$$(echo $$NEW_VER | cut -d. -f1); \
-		NEW_MINOR=$$(echo $$NEW_VER | cut -d. -f2); \
-		NEW_PATCH=$$(echo $$NEW_VER | cut -d. -f3); \
-		CUR_MAJOR=$$(echo $$CUR_VER | cut -d. -f1); \
-		CUR_MINOR=$$(echo $$CUR_VER | cut -d. -f2); \
-		CUR_PATCH=$$(echo $$CUR_VER | cut -d. -f3); \
-		if [ $$NEW_MAJOR -lt $$CUR_MAJOR ] || \
-		   ([ $$NEW_MAJOR -eq $$CUR_MAJOR ] && [ $$NEW_MINOR -lt $$CUR_MINOR ]) || \
-		   ([ $$NEW_MAJOR -eq $$CUR_MAJOR ] && [ $$NEW_MINOR -eq $$CUR_MINOR ] && [ $$NEW_PATCH -le $$CUR_PATCH ]); then \
-			echo "$(RED)Error: New version $$VERSION must be greater than $$LATEST_TAG$(NC)"; \
-			exit 1; \
-		fi; \
-	fi; \
-	if git config user.signingkey >/dev/null 2>&1 && command -v gpg >/dev/null 2>&1; then \
-		echo "$(BLUE)Creating GPG signed tag $$VERSION...$(NC)"; \
-		if git tag -s $$VERSION -m "Release $$VERSION" 2>/dev/null; then \
-			echo "$(GREEN)✓ Signed tag $$VERSION created (Verified ✓)$(NC)"; \
-		else \
-			echo "$(YELLOW)⚠ GPG signing failed, using regular tag...$(NC)"; \
-			git tag -a $$VERSION -m "Release $$VERSION"; \
-			echo "$(GREEN)✓ Tag $$VERSION created$(NC)"; \
-		fi \
-	else \
-		echo "$(BLUE)Creating tag $$VERSION...$(NC)"; \
-		git tag -a $$VERSION -m "Release $$VERSION"; \
-		echo "$(GREEN)✓ Tag $$VERSION created$(NC)"; \
-		echo "$(YELLOW)💡 Tip: Configure GPG key to show Verified badge$(NC)"; \
-	fi; \
-	echo "$(BLUE)Pushing tag to remote...$(NC)"; \
-	git push origin $$VERSION; \
-	echo "$(GREEN)✓ Release $$VERSION completed$(NC)"
+## release: 生成 CHANGELOG 并在 changelog 分支上开 PR（main 受保护，不能直接推送）
+release:
+	@./scripts/release.sh prepare
+
+## release-tag: release PR 合并后，在 origin/main 上打 tag 并推送（版本号默认取 CHANGELOG 顶部）
+release-tag:
+	@./scripts/release.sh tag $(VERSION)

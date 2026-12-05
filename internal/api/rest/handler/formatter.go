@@ -2,7 +2,7 @@ package handler
 
 import "github.com/palemoky/chinese-poetry-api/internal/database"
 
-// formatDynasty formats a dynasty for API response, excluding created_at.
+// formatDynasty 把朝代整理成 API 响应结构，不含 created_at。
 func formatDynasty(d *database.Dynasty) map[string]any {
 	result := map[string]any{
 		"id":   d.ID,
@@ -20,7 +20,7 @@ func formatDynasty(d *database.Dynasty) map[string]any {
 	return result
 }
 
-// formatDynastyWithStats formats a dynasty with statistics for API response.
+// formatDynastyWithStats 在朝代基础上附加统计数据。
 func formatDynastyWithStats(d *database.DynastyWithStats) map[string]any {
 	result := formatDynasty(&d.Dynasty)
 	result["poem_count"] = d.PoemCount
@@ -28,7 +28,7 @@ func formatDynastyWithStats(d *database.DynastyWithStats) map[string]any {
 	return result
 }
 
-// formatAuthor formats an author for API response, excluding created_at.
+// formatAuthor 把作者整理成 API 响应结构，不含 created_at。
 func formatAuthor(a *database.Author) map[string]any {
 	result := map[string]any{
 		"id":   a.ID,
@@ -40,14 +40,24 @@ func formatAuthor(a *database.Author) map[string]any {
 	return result
 }
 
-// formatAuthorWithStats formats an author with statistics for API response.
+// formatAuthorDetail 在作者基础上附加小传，只用于作者详情接口：
+// 小传动辄数百字，放进列表和每首诗内嵌的作者信息里会让响应体积成倍增长。
+func formatAuthorDetail(a *database.Author) map[string]any {
+	result := formatAuthor(a)
+	if a.Description != nil && *a.Description != "" {
+		result["description"] = *a.Description
+	}
+	return result
+}
+
+// formatAuthorWithStats 在作者基础上附加统计数据。
 func formatAuthorWithStats(a *database.AuthorWithStats) map[string]any {
 	result := formatAuthor(&a.Author)
 	result["poem_count"] = a.PoemCount
 	return result
 }
 
-// formatPoetryType formats a poetry type for API response, excluding created_at.
+// formatPoetryType 把体裁整理成 API 响应结构，不含 created_at。
 func formatPoetryType(t *database.PoetryType) map[string]any {
 	result := map[string]any{
 		"id":       t.ID,
@@ -66,14 +76,36 @@ func formatPoetryType(t *database.PoetryType) map[string]any {
 	return result
 }
 
-// formatPoetryTypeWithStats formats a poetry type with statistics for API response.
+// formatPoetryTypeWithStats 在体裁基础上附加统计数据。
 func formatPoetryTypeWithStats(t *database.PoetryTypeWithStats) map[string]any {
 	result := formatPoetryType(&t.PoetryType)
 	result["poem_count"] = t.PoemCount
 	return result
 }
 
-// formatPoem formats a poem for API response with nested objects.
+// formatStatistics 把全库统计整理成 API 响应结构，其中的朝代与体裁与列表接口格式相同，不含 created_at。
+func formatStatistics(s *database.Statistics) map[string]any {
+	byDynasty := make([]map[string]any, len(s.PoemsByDynasty))
+	for i := range s.PoemsByDynasty {
+		byDynasty[i] = formatDynastyWithStats(&s.PoemsByDynasty[i])
+	}
+	byType := make([]map[string]any, len(s.PoemsByType))
+	for i := range s.PoemsByType {
+		byType[i] = formatPoetryTypeWithStats(&s.PoemsByType[i])
+	}
+	return map[string]any{
+		"total_poems":      s.TotalPoems,
+		"total_authors":    s.TotalAuthors,
+		"total_dynasties":  s.TotalDynasties,
+		"poems_by_dynasty": byDynasty,
+		"poems_by_type":    byType,
+	}
+}
+
+// formatPoem 把诗词整理成 API 响应结构，关联对象以嵌套形式呈现。
+//
+// 不含诗词 ID：ID 在导入时按顺序分配，每次数据发布都可能变化，
+// 客户端存下来下次就可能指向另一首诗，不如不给。
 func formatPoem(poem *database.Poem) map[string]any {
 	var typeData map[string]any
 	if poem.Type != nil {
@@ -101,7 +133,6 @@ func formatPoem(poem *database.Poem) map[string]any {
 	}
 
 	return map[string]any{
-		"id":      poem.ID,
 		"type":    typeData,
 		"title":   poem.Title,
 		"content": poem.Content,

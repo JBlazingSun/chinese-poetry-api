@@ -7,7 +7,8 @@ run:
   timeout: 5m
   tests: true
   build-tags:
-    - fts5
+    # 与 Makefile 的 GO_TAGS 保持一致，让 lint 也覆盖依赖 FTS5 的代码。
+    - sqlite_fts5
 
 linters:
   enable:

@@ -416,7 +416,7 @@ func TestRemovePunctuation(t *testing.T) {
 		{
 			name:  "remove English punctuation",
 			input: "Hello, World!",
-			want:  "Hello World", // Space is not removed
+			want:  "Hello World", // 空格不在移除之列
 		},
 		{
 			name:  "no punctuation",
@@ -446,7 +446,7 @@ func TestClassifyPoetryTypeWithDataset(t *testing.T) {
 		datasetKey string
 		want       PoetryTypeInfo
 	}{
-		// Dataset-based direct mapping
+		// 按数据集直接映射
 		{
 			name:       "诗经 - dataset mapping",
 			paragraphs: []string{"关关雎鸠，在河之洲。", "窈窕淑女，君子好逑。"},
@@ -497,7 +497,7 @@ func TestClassifyPoetryTypeWithDataset(t *testing.T) {
 				Category: "曲",
 			},
 		},
-		// Fallback to structure-based classification
+		// 回退到按结构判定
 		{
 			name:       "五言绝句 - no dataset key",
 			paragraphs: []string{"春眠不觉晓", "处处闻啼鸟", "夜来风雨声", "花落知多少"},
@@ -532,7 +532,7 @@ func TestClassifyPoetryTypeWithDataset(t *testing.T) {
 				Category: "宋词",
 			},
 		},
-		// Edge case: dataset mapping should override structure analysis
+		// 边界情况：数据集映射的优先级高于结构分析
 		{
 			name:       "诗经 with regular structure - dataset takes priority",
 			paragraphs: []string{"关关雎鸠", "在河之洲", "窈窕淑女", "君子好逑"},
@@ -563,4 +563,28 @@ func TestClassifyPoetryTypeWithDataset(t *testing.T) {
 			}
 		})
 	}
+}
+
+func intPtr(i int) *int {
+	return &i
+}
+
+// 没有数据集映射与词牌时，按标题识别乐府诗，标题简繁皆可。
+func TestClassifyPoetryTypeWithDatasetYuefuTitles(t *testing.T) {
+	lines := []string{"君不见黄河之水天上来，奔流到海不复回。"}
+	for _, title := range []string{"将进酒", "琵琶行", "燕歌行", "涼州詞", "塞下曲辞", "拟古乐府"} {
+		t.Run(title, func(t *testing.T) {
+			got := ClassifyPoetryTypeWithDataset(lines, "", "tang", title)
+			assert.Equal(t, "乐府诗", got.TypeName)
+			assert.Equal(t, "唐诗", got.Category)
+		})
+	}
+
+	// 标题不是乐府题时按结构判定
+	got := ClassifyPoetryTypeWithDataset([]string{"床前明月光，疑是地上霜。", "举头望明月，低头思故乡。"}, "", "tang", "静夜思")
+	assert.Equal(t, "五言绝句", got.TypeName)
+
+	// 有词牌时判为词，不看标题
+	got = ClassifyPoetryTypeWithDataset(lines, "长相思", "songci", "长相思")
+	assert.Equal(t, TypeCi, got.TypeName)
 }

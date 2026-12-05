@@ -16,7 +16,8 @@ type DynastyStats struct {
 	Count   int               `json:"count"`
 }
 
-type Query struct{}
+type Query struct {
+}
 
 type TypeStats struct {
 	Type  *database.PoetryType `json:"type"`
@@ -65,7 +66,7 @@ func (e *SearchType) UnmarshalGQL(v any) error {
 }
 
 func (e SearchType) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SearchType) UnmarshalJSON(b []byte) error {

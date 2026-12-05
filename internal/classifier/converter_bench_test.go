@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-// BenchmarkToTraditional benchmarks the ToTraditional function
+// BenchmarkToTraditional 测量 ToTraditional 的性能。
 func BenchmarkToTraditional(b *testing.B) {
 	testCases := []struct {
 		name  string
@@ -26,7 +26,7 @@ func BenchmarkToTraditional(b *testing.B) {
 	}
 }
 
-// BenchmarkToSimplified benchmarks the ToSimplified function
+// BenchmarkToSimplified 测量 ToSimplified 的性能。
 func BenchmarkToSimplified(b *testing.B) {
 	testCases := []struct {
 		name  string
@@ -48,7 +48,7 @@ func BenchmarkToSimplified(b *testing.B) {
 	}
 }
 
-// BenchmarkToTraditionalArray benchmarks the ToTraditionalArray function
+// BenchmarkToTraditionalArray 测量 ToTraditionalArray 的性能。
 func BenchmarkToTraditionalArray(b *testing.B) {
 	testCases := []struct {
 		name  string
@@ -72,7 +72,7 @@ func BenchmarkToTraditionalArray(b *testing.B) {
 	}
 }
 
-// BenchmarkToSimplifiedArray benchmarks the ToSimplifiedArray function
+// BenchmarkToSimplifiedArray 测量 ToSimplifiedArray 的性能。
 func BenchmarkToSimplifiedArray(b *testing.B) {
 	testCases := []struct {
 		name  string
@@ -93,18 +93,5 @@ func BenchmarkToSimplifiedArray(b *testing.B) {
 				_, _ = ToSimplifiedArray(tc.input)
 			}
 		})
-	}
-}
-
-// BenchmarkConvertPoemToTraditional benchmarks the ConvertPoemToTraditional function
-func BenchmarkConvertPoemToTraditional(b *testing.B) {
-	title := "静夜思"
-	author := "李白"
-	content := "床前明月光，疑是地上霜。举头望明月，低头思故乡。"
-	rhythmic := ""
-
-	b.ResetTimer()
-	for b.Loop() {
-		_, _, _, _, _ = ConvertPoemToTraditional(title, author, content, rhythmic)
 	}
 }

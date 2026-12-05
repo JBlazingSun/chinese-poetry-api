@@ -8,24 +8,18 @@ import (
 	"github.com/palemoky/chinese-poetry-api/internal/database"
 )
 
-// HealthHandler handles health check requests
+// HealthHandler 处理健康检查请求。
 func HealthHandler(db *database.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Check database connection
+		// 检查数据库连接是否可用
 		sqlDB, err := db.DB.DB()
 		if err != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{
-				"status": "unhealthy",
-				"error":  "failed to get database connection",
-			})
+			respondUnhealthy(c, "failed to get database connection")
 			return
 		}
 
 		if err := sqlDB.Ping(); err != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{
-				"status": "unhealthy",
-				"error":  "database connection failed",
-			})
+			respondUnhealthy(c, "database connection failed")
 			return
 		}
 
@@ -35,17 +29,30 @@ func HealthHandler(db *database.DB) gin.HandlerFunc {
 	}
 }
 
-// StatsHandler returns overall statistics
+// respondUnhealthy 返回 503，在通用错误格式之外附带 status 字段，与健康时的响应对应。
+func respondUnhealthy(c *gin.Context, message string) {
+	body := errorBody(http.StatusServiceUnavailable, message)
+	body["status"] = "unhealthy"
+	c.JSON(http.StatusServiceUnavailable, body)
+}
+
+// StatsHandler 返回全库的整体统计数据。
+//
+// 本接口不接受任何查询参数，尤其是 lang：GetStatistics 统计的行数在简繁两套表中一致。
+// 而 /health 则有意保持宽松，因为探针常会附加防缓存参数，
+// 若一并拒绝，会让本来健康的服务在健康检查中被判为异常。
 func StatsHandler(repo *database.Repository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		stats, err := repo.GetStatistics()
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"error": "failed to get statistics",
-			})
+		if !checkQueryParams(c) {
 			return
 		}
 
-		c.JSON(http.StatusOK, stats)
+		stats, err := repo.WithContext(c.Request.Context()).GetStatistics()
+		if err != nil {
+			respondError(c, http.StatusInternalServerError, "failed to get statistics")
+			return
+		}
+
+		respondOK(c, formatStatistics(stats))
 	}
 }

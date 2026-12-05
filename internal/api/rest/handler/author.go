@@ -8,32 +8,43 @@ import (
 	"github.com/palemoky/chinese-poetry-api/internal/database"
 )
 
-// AuthorHandler handles author-related requests
+// AuthorHandler 处理作者相关的请求。
 type AuthorHandler struct {
 	repo *database.Repository
 }
 
-// NewAuthorHandler creates a new author handler
+// NewAuthorHandler 创建作者 handler。
 func NewAuthorHandler(repo *database.Repository) *AuthorHandler {
 	return &AuthorHandler{repo: repo}
 }
 
-// ListAuthors returns a list of authors
-// Supports ?lang=zh-Hans (default) or ?lang=zh-Hant
+// ListAuthors 分页返回作者列表。
+// 语言：?lang=zh-Hans（默认）或 ?lang=zh-Hant
 func (h *AuthorHandler) ListAuthors(c *gin.Context) {
-	lang := parseLang(c)
-	repo := h.repo.WithLang(lang)
-	pagination := ParsePagination(c)
+	if !checkQueryParams(c, queryLang, queryPage, queryPageSize) {
+		return
+	}
+
+	lang, ok := parseLang(c)
+	if !ok {
+		return
+	}
+	repo := h.repo.WithContext(c.Request.Context()).WithLang(lang)
+
+	pagination, ok := ParsePagination(c)
+	if !ok {
+		return
+	}
 
 	authors, err := repo.GetAuthorsWithStats(pagination.PageSize, pagination.Offset())
 	if err != nil {
-		respondError(c, http.StatusInternalServerError, "Failed to fetch authors")
+		respondError(c, http.StatusInternalServerError, "failed to fetch authors")
 		return
 	}
 
 	total, err := repo.CountAuthors()
 	if err != nil {
-		respondError(c, http.StatusInternalServerError, "Failed to count authors")
+		respondError(c, http.StatusInternalServerError, "failed to count authors")
 		return
 	}
 
@@ -45,11 +56,18 @@ func (h *AuthorHandler) ListAuthors(c *gin.Context) {
 	c.JSON(http.StatusOK, NewPaginationResponse(data, pagination, int64(total)))
 }
 
-// GetAuthor returns a specific author by ID
-// Supports ?lang=zh-Hans (default) or ?lang=zh-Hant
+// GetAuthor 按 ID 返回指定作者。
+// 语言：?lang=zh-Hans（默认）或 ?lang=zh-Hant
 func (h *AuthorHandler) GetAuthor(c *gin.Context) {
-	lang := parseLang(c)
-	repo := h.repo.WithLang(lang)
+	if !checkQueryParams(c, queryLang) {
+		return
+	}
+
+	lang, ok := parseLang(c)
+	if !ok {
+		return
+	}
+	repo := h.repo.WithContext(c.Request.Context()).WithLang(lang)
 
 	id, ok := parseID(c, "id", "author")
 	if !ok {
@@ -58,9 +76,9 @@ func (h *AuthorHandler) GetAuthor(c *gin.Context) {
 
 	author, err := repo.GetAuthorByID(id)
 	if err != nil {
-		respondError(c, http.StatusNotFound, "Author not found")
+		respondError(c, http.StatusNotFound, "author not found")
 		return
 	}
 
-	respondOK(c, formatAuthor(author))
+	respondOK(c, formatAuthorDetail(author))
 }
